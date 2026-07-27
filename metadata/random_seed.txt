@@ -1,0 +1,11 @@
+﻿random_seed: 0
+deterministic: false
+
+All comparison, ablation, cross-temporal validation, and
+external-validation experiments reported in the paper used
+the fixed experiment settings recorded in the corresponding
+configuration files and logs.
+
+Formal training command:
+
+python tools/train.py my_config/base_all.py --seed 0

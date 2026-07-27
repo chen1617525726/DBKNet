@@ -1,0 +1,258 @@
+﻿# ============================================================
+# DBKNet GitHub仓库与Release材料整理脚本
+#
+# 使用方法：
+# 1. 修改下面“用户设置”中的路径和GitHub信息
+# 2. 在PyCharm PowerShell终端运行本脚本
+# ============================================================
+
+$ErrorActionPreference = "Stop"
+$ProgressPreference = "SilentlyContinue"
+
+
+# ============================================================
+# 1. 用户设置：只修改这里
+# ============================================================
+
+# 已经整理出来的GitHub代码仓库目录
+$RepoRoot = "D:\LW\DBKNet_GitHub"
+
+# Release附件保存目录
+$ReleaseRoot = "D:\LW\DBKNet_Release\v1.0.0"
+
+# GitHub用户名，不是邮箱
+$GitHubUser = "填写你的GitHub用户名"
+
+# GitHub注册邮箱
+$GitHubEmail = "填写你的GitHub邮箱"
+
+# 正式DBKNet权重完整路径
+# 示例：
+# C:\Users\陈佳欣\Desktop\DBKNet正式权重\iter_10000.pth
+$WeightPath = ""
+
+# 正式实验日志所在文件夹
+# 脚本会收集其中的.log、.txt和.json文件
+# 暂时没整理时保留空字符串
+$LogsFolder = ""
+
+# 要放入Release的公开数据文件夹
+# 建议其中包括labels、splits、metadata
+# 暂时没整理时保留空字符串
+$PublicDataFolder = ""
+
+
+# ============================================================
+# 2. 基本检查
+# ============================================================
+
+if (-not (Test-Path -LiteralPath $RepoRoot)) {
+    throw "代码仓库目录不存在：$RepoRoot"
+}
+
+New-Item `
+    -ItemType Directory `
+    -Force `
+    -Path $ReleaseRoot |
+    Out-Null
+
+$RepoUrl = "https://github.com/$GitHubUser/DBKNet"
+$ReleaseUrl = "$RepoUrl/releases/tag/v1.0.0"
+
+Write-Host ""
+Write-Host "============================================================"
+Write-Host "DBKNet GitHub材料整理"
+Write-Host "============================================================"
+Write-Host "代码仓库：$RepoRoot"
+Write-Host "Release目录：$ReleaseRoot"
+Write-Host ""
+
+
+# ============================================================
+# 3. 建立必要目录
+# ============================================================
+
+$RequiredFolders = @(
+    "scripts",
+    "splits",
+    "metadata",
+    "examples",
+    "examples\images",
+    "examples\labels",
+    "examples\predictions"
+)
+
+foreach ($Folder in $RequiredFolders) {
+    New-Item `
+        -ItemType Directory `
+        -Force `
+        -Path (Join-Path $RepoRoot $Folder) |
+        Out-Null
+}
+
+
+# ============================================================
+# 4. 备份即将修改的说明文件
+# ============================================================
+
+$Timestamp = Get-Date -Format "yyyyMMdd_HHmmss"
+
+$BackupRoot = Join-Path `
+    "D:\LW\DBKNet_GitHub_Backups" `
+    $Timestamp
+
+New-Item `
+    -ItemType Directory `
+    -Force `
+    -Path $BackupRoot |
+    Out-Null
+
+$FilesToBackup = @(
+    "README.md",
+    "CITATION.cff",
+    "NOTICE.md",
+    ".gitignore",
+    "environment_paper.txt"
+)
+
+foreach ($Name in $FilesToBackup) {
+    $Source = Join-Path $RepoRoot $Name
+
+    if (Test-Path -LiteralPath $Source) {
+        Copy-Item `
+            -LiteralPath $Source `
+            -Destination $BackupRoot `
+            -Force
+    }
+}
+
+Write-Host "原说明文件备份位置："
+Write-Host $BackupRoot
+Write-Host ""
+
+
+# ============================================================
+# 5. 扫描服务器和Windows绝对路径
+#
+# 只生成报告，不自动修改源代码。
+# 自动批量替换可能破坏数据路径逻辑，因此需要人工检查。
+# ============================================================
+
+$AbsolutePathReport = Join-Path `
+    $RepoRoot `
+    "metadata\absolute_paths_report.txt"
+
+$TextFiles = Get-ChildItem `
+    -LiteralPath $RepoRoot `
+    -Recurse `
+    -File `
+    -Include "*.py", "*.sh", "*.yaml", "*.yml", "*.json", "*.md", "*.txt"
+
+$Matches = $TextFiles |
+    Select-String `
+        -Pattern "/media/lpx/", "/home/lpx/", "[A-Za-z]:\\"
+
+$ReportLines = @()
+
+$ReportLines += "DBKNet absolute-path scan"
+$ReportLines += "Generated: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')"
+$ReportLines += ""
+$ReportLines += "Server paths and local absolute paths should be changed"
+$ReportLines += "to command-line arguments, configuration variables, or"
+$ReportLines += "relative paths before public release."
+$ReportLines += ""
+
+if ($Matches) {
+    foreach ($Match in $Matches) {
+        $RelativePath = $Match.Path
+
+        try {
+            $RelativePath = (
+                Resolve-Path -LiteralPath $Match.Path
+            ).Path.Substring(
+                (
+                    Resolve-Path -LiteralPath $RepoRoot
+                ).Path.Length
+            ).TrimStart("\")
+        }
+        catch {
+            $RelativePath = $Match.Path
+        }
+
+        $ReportLines += (
+            "{0}:{1}: {2}" -f `
+            $RelativePath, `
+            $Match.LineNumber, `
+            $Match.Line.Trim()
+        )
+    }
+}
+else {
+    $ReportLines += "No obvious absolute paths were found."
+}
+
+$ReportLines |
+    Set-Content `
+        -LiteralPath $AbsolutePathReport `
+        -Encoding UTF8
+
+Write-Host "绝对路径扫描报告："
+Write-Host $AbsolutePathReport
+Write-Host ""
+
+
+# ============================================================
+# 6. 建立.gitignore
+# ============================================================
+
+@'
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+*.egg-info/
+.pytest_cache/
+
+# IDE
+.idea/
+.vscode/
+
+# Training outputs
+work_dirs/
+outputs/
+logs/
+runs/
+tensorboard/
+
+# Datasets
+data/
+datasets/
+*.tif
+*.tiff
+*.npy
+*.npz
+
+# Model checkpoints
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.engine
+
+# Temporary files
+*.tmp
+*.temp
+*.bak
+*.save
+*.save.*
+*~
+
+# System
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Secrets
+.env
+.env.*
