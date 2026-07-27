@@ -1,0 +1,159 @@
+norm_cfg = dict(type='SyncBN', requires_grad=True)
+
+model = dict(
+    type='EncoderDecoder',
+    pretrained=None,
+    backbone=dict(
+        type='ResNetV1c',
+        depth=18,
+        in_channels=6,
+        num_stages=4,
+        out_indices=(0, 1, 2, 3),
+        dilations=(1, 1, 1, 1),
+        strides=(1, 2, 2, 2),
+        norm_cfg=norm_cfg,
+        norm_eval=False,
+        style='pytorch',
+        contract_dilation=True),
+    decode_head=dict(
+        type='FCNHead',
+        in_channels=512,
+        in_index=3,
+        channels=256,
+        num_convs=2,
+        concat_input=True,
+        dropout_ratio=0.1,
+        num_classes=3,
+        norm_cfg=norm_cfg,
+        align_corners=False,
+        loss_decode=[
+            dict(
+                type='CrossEntropyLoss',
+                loss_name='loss_ce',
+                use_sigmoid=False,
+                loss_weight=1.0,
+                avg_non_ignore=True),
+            dict(
+                type='LovaszLoss',
+                loss_type='multi_class',
+                loss_name='loss_lovasz',
+                loss_weight=2.0,
+                per_image=True),
+            dict(
+                type='DiceLoss',
+                loss_name='loss_dice',
+                loss_weight=1.0)
+        ]),
+    train_cfg=dict(),
+    test_cfg=dict(mode='whole'))
+
+dataset_type = 'TifDataset'
+img_size = (256, 256)
+
+img_norm_cfg = dict(
+    mean=[0, 0, 0, 0, 0, 0],
+    std=[1, 1, 1, 1, 1, 1],
+    to_rgb=False)
+
+train_pipeline = [
+    dict(type='LoadImageFromFileTif'),
+    dict(type='LoadAnnotations'),
+    dict(type='Resize', img_scale=img_size, keep_ratio=False),
+    dict(type='RandomFlip', flip_ratio=0.5, direction='horizontal'),
+    dict(type='RandomFlip', flip_ratio=0.5, direction='vertical'),
+    dict(type='RandomRotate', prob=0.5, degree=90, pad_val=0, seg_pad_val=255),
+    dict(type='RemoteSensingNormalize', **img_norm_cfg),
+    dict(type='Pad', size=img_size, pad_val=0, seg_pad_val=255),
+    dict(type='DefaultFormatBundle'),
+    dict(type='Collect', keys=['img', 'gt_semantic_seg'])
+]
+
+test_pipeline = [
+    dict(type='LoadImageFromFileTif'),
+    dict(
+        type='MultiScaleFlipAug',
+        img_scale=img_size,
+        flip=False,
+        transforms=[
+            dict(type='Resize', keep_ratio=False),
+            dict(type='RemoteSensingNormalize', **img_norm_cfg),
+            dict(type='ImageToTensor', keys=['img']),
+            dict(type='Collect', keys=['img'])
+        ])
+]
+
+data_root = './datasets/'
+
+data = dict(
+    samples_per_gpu=4,
+    workers_per_gpu=2,
+    train=dict(
+        type='RepeatDataset',
+        times=1,
+        dataset=dict(
+            type=dataset_type,
+            data_root=data_root,
+            img_dir='train/images',
+            ann_dir='train/labels',
+            pipeline=train_pipeline)),
+    val=dict(
+        type=dataset_type,
+        data_root=data_root,
+        img_dir='test/images',
+        ann_dir='test/labels',
+        pipeline=test_pipeline),
+    test=dict(
+        type=dataset_type,
+        data_root=data_root,
+        img_dir='test/images',
+        ann_dir='test/labels',
+        pipeline=test_pipeline))
+
+log_config = dict(
+    interval=50,
+    hooks=[
+        dict(type='TensorboardLoggerHook'),
+        dict(type='TextLoggerHook', by_epoch=False)
+    ])
+
+dist_params = dict(backend='nccl')
+log_level = 'INFO'
+load_from = None
+resume_from = None
+workflow = [('train', 1)]
+
+cudnn_benchmark = False
+find_unused_parameters = True
+
+optimizer = dict(
+    type='AdamW',
+    lr=0.0005,
+    betas=(0.9, 0.999),
+    weight_decay=0.01)
+
+optimizer_config = dict(
+    grad_clip=dict(max_norm=1.0, norm_type=2))
+
+lr_config = dict(
+    policy='poly',
+    power=0.9,
+    min_lr=1e-06,
+    by_epoch=False,
+    warmup='linear',
+    warmup_iters=1500,
+    warmup_ratio=0.001)
+
+runner = dict(type='IterBasedRunner', max_iters=10000)
+
+checkpoint_config = dict(
+    by_epoch=False,
+    save_optimizer=False,
+    interval=10000)
+
+evaluation = dict(
+    interval=2000,
+    metric=['mIoU', 'mFscore', 'mDice'])
+
+work_dir = './work_dirs/jiaxin_rerun_20260501/fcn_resnet18'
+gpu_ids = range(0, 1)
+auto_resume = False
