@@ -124,3 +124,4 @@ Please cite the DBKNet paper when using this code or model.
 ## License
 
 Apache License 2.0.
+
